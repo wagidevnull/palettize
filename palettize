@@ -1,0 +1,159 @@
+#!/bin/sh
+# Recolour an image to the current oxwc theme palette (or any colours you give).
+#
+#   palettize IMAGE [options]
+#
+# Options:
+#   -o, --output FILE   where to write (default: IMAGE-<theme>.png next to it)
+#   -t, --theme NAME    use this theme from config.lua instead of the active one
+#   -c, --colors LIST   use these colours instead, e.g. "#1b2230,#d8ceb3"
+#   -m, --mode MODE     dither (default)  Floyd-Steinberg error diffusion
+#                       ordered           8x8 Bayer pattern, retro look
+#                       flat              hard threshold, no dithering
+#                       smooth            continuous gradient between the colours
+#   -s, --scale N       dither at 1/N size, then blow up with hard edges, so the
+#                       pattern is visible on big screens (try 2-4)
+#       --remap         nearest-colour mapping (keeps hue; default for 3+ colours)
+#       --luma          brightness mapping, darkest colour to lightest (default for 2)
+#       --set           also make the result the oxwc wallpaper
+#   -h, --help
+#
+# Needs ImageMagick 7 (magick).
+
+set -eu
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/oxwc/config.lua"
+link="${XDG_CONFIG_HOME:-$HOME/.config}/oxwc/wallpaper"
+
+usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
+die() { printf 'palettize: %s\n' "$*" >&2; exit 1; }
+
+input="" output="" theme="" colors="" mode="dither" scale=1 map="" set_wall=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -o|--output) output="$2"; shift ;;
+        -t|--theme) theme="$2"; shift ;;
+        -c|--colors) colors="$2"; shift ;;
+        -m|--mode) mode="$2"; shift ;;
+        -s|--scale) scale="$2"; shift ;;
+        --remap) map=remap ;;
+        --luma) map=luma ;;
+        --set) set_wall=1 ;;
+        -h|--help) usage ;;
+        -*) die "unknown option $1 (see --help)" ;;
+        *) [ -z "$input" ] || die "only one image at a time"; input="$1" ;;
+    esac
+    shift
+done
+
+[ -n "$input" ] || usage 1
+[ -f "$input" ] || die "no such file: $input"
+command -v magick >/dev/null || die "ImageMagick 7 (magick) not found"
+case "$mode" in dither|ordered|flat|smooth) ;; *) die "unknown mode $mode" ;; esac
+case "$scale" in ''|*[!0-9]*|0) die "scale must be a whole number >= 1" ;; esac
+
+# --- palette -------------------------------------------------------------
+if [ -z "$colors" ]; then
+    [ -f "$config" ] || die "no $config; pass --colors"
+    if [ -z "$theme" ]; then
+        theme=$(sed -n 's/^local theme *= *"\([^"]*\)".*/\1/p' "$config" | head -n1)
+        [ -n "$theme" ] || die "can't find 'local theme = ...' in $config"
+    fi
+    # two_tone("#base", "#accent") themes, or a { ... } table of hex colours.
+    colors=$(awk -v name="$theme" '
+        function hexes(s,   out) {
+            while (match(s, /#[0-9a-fA-F]{6}/)) {
+                c = tolower(substr(s, RSTART, 7))
+                if (!(c in seen)) { seen[c] = 1; out = out (out ? "," : "") c }
+                s = substr(s, RSTART + RLENGTH)
+            }
+            return out
+        }
+        $0 ~ "^[ \t]*" name "[ \t]*=[ \t]*two_tone\\(" { print hexes($0); exit }
+        $0 ~ "^[ \t]*" name "[ \t]*=[ \t]*\\{" { intable = 1; next }
+        intable && /^[ \t]*\}/ { print acc; exit }
+        intable { h = hexes($0); if (h) acc = acc (acc ? "," : "") h }
+    ' "$config")
+    [ -n "$colors" ] || die "theme '$theme' not found in $config"
+else
+    theme=custom
+fi
+
+# Normalise, validate and sort darkest -> lightest (Rec. 709 luma).
+colors=$(printf '%s\n' "$colors" | tr ', ' '\n\n' | sed '/^$/d' | awk '
+    {
+        c = tolower($0); sub(/^#/, "", c)
+        if (c ~ /^[0-9a-f]{3}$/) c = substr(c,1,1) substr(c,1,1) substr(c,2,1) substr(c,2,1) substr(c,3,1) substr(c,3,1)
+        if (c !~ /^[0-9a-f]{6}([0-9a-f]{2})?$/) { print "bad colour: " $0 > "/dev/stderr"; bad = 1; next }
+        c = substr(c, 1, 6)
+        r = hex(substr(c, 1, 2)); g = hex(substr(c, 3, 2)); b = hex(substr(c, 5, 2))
+        printf "%09.3f #%s\n", 0.2126 * r + 0.7152 * g + 0.0722 * b, c
+    }
+    function hex(s,   i, v) { v = 0; for (i = 1; i <= 2; i++) v = v * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1; return v }
+    END { exit bad }
+') || die "fix the colour list (use #rgb or #rrggbb)"
+colors=$(printf '%s\n' "$colors" | sort -u | cut -d' ' -f2)
+n=$(printf '%s\n' "$colors" | wc -l)
+[ "$n" -ge 2 ] || die "need at least 2 colours"
+[ -n "$map" ] || { [ "$n" -eq 2 ] && map=luma || map=remap; }
+
+# --- output --------------------------------------------------------------
+if [ -z "$output" ]; then
+    src=$(realpath "$input")            # follow links like ~/.config/oxwc/wallpaper
+    name=$(basename "$src")
+    case "$name" in ?*.*) name="${name%.*}" ;; esac
+    output="$(dirname "$src")/$name-$theme.png"
+fi
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/palettize.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+# A 1xN strip of the palette colours, darkest first.
+# shellcheck disable=SC2086
+magick $(printf 'xc:%s ' $colors) +append "$tmp/pal.png"
+
+size=$(magick identify -format '%wx%h' "$input[0]")
+shrink="" grow=""
+if [ "$scale" -gt 1 ]; then
+    shrink="-resize $((100 / scale))%"
+    grow="-filter point -resize $size!"
+fi
+
+if [ "$map" = luma ]; then
+    # Brightness -> N grey steps -> palette colour at that step.
+    grey="-colorspace Gray -auto-level"
+    # Exact grey levels i/(N-1), so nearest lookup lands on palette entry i.
+    # shellcheck disable=SC2086
+    magick $(i=0; while [ $i -lt "$n" ]; do printf 'xc:gray(%s%%) ' "$(awk -v i=$i -v n="$n" 'BEGIN{printf "%.4f", 100*i/(n-1)}')"; i=$((i+1)); done) \
+        +append -colorspace Gray "$tmp/steps.png"
+    case "$mode" in
+        dither)  q="-dither FloydSteinberg -remap $tmp/steps.png"; interp=nearest ;;
+        flat)    q="+dither -remap $tmp/steps.png"; interp=nearest ;;
+        ordered) q="-ordered-dither o8x8,$n"; interp=nearest ;;
+        smooth)  q=""; interp=bilinear ;;
+    esac
+    # shellcheck disable=SC2086
+    magick "$input[0]" -alpha off $shrink $grey $q \
+        -set colorspace sRGB -colorspace sRGB \
+        -interpolate "$interp" "$tmp/pal.png" -clut $grow "$output"
+else
+    case "$mode" in
+        dither) q="-dither FloydSteinberg" ;;
+        flat)   q="+dither" ;;
+        ordered|smooth) die "--remap supports only dither and flat modes (use --luma for $mode)" ;;
+    esac
+    # shellcheck disable=SC2086
+    magick "$input[0]" -alpha off $shrink $q -remap "$tmp/pal.png" $grow "$output"
+fi
+
+printf '%s  (%s, %s, %s: %s)\n' "$output" "$theme" "$map" "$mode" "$(printf '%s' "$colors" | tr '\n' ' ')"
+
+if [ "$set_wall" -eq 1 ]; then
+    out_abs=$(realpath "$output")
+    ln -sfn "$out_abs" "$link"
+    if [ "${XDG_CURRENT_DESKTOP:-}" = oxwc ] || pgrep -x oxwc >/dev/null; then
+        pkill -x swaybg || true
+        setsid -f swaybg -m fill -i "$link" >/dev/null 2>&1
+    fi
+    printf 'wallpaper -> %s\n' "$out_abs"
+fi
