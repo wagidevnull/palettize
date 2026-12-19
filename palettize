@@ -1,5 +1,5 @@
 #!/bin/sh
-# Recolour an image to the current oxwc theme palette (or any colours you give).
+# Recolour an image to the current dithershell theme palette (or any colours you give).
 #
 #   palettize IMAGE [options]
 #
@@ -15,17 +15,19 @@
 #                       pattern is visible on big screens (try 2-4)
 #       --remap         nearest-colour mapping (keeps hue; default for 3+ colours)
 #       --luma          brightness mapping, darkest colour to lightest (default for 2)
-#       --set           also make the result the oxwc wallpaper
+#       --set           also make the result the dithershell wallpaper
 #   -h, --help
 #
 # Needs ImageMagick 7 (magick).
 
 set -eu
 
-config="${XDG_CONFIG_HOME:-$HOME/.config}/oxwc/theme.lua"
-# themes used to live in config.lua; older setups still have them there
-[ -f "$config" ] || config="${XDG_CONFIG_HOME:-$HOME/.config}/oxwc/config.lua"
-link="${XDG_CONFIG_HOME:-$HOME/.config}/oxwc/wallpaper"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+config="$cfg/dithershell/theme.lua"
+# older setups kept the themes in oxwc's config folder
+[ -f "$config" ] || config="$cfg/oxwc/theme.lua"
+[ -f "$config" ] || config="$cfg/oxwc/config.lua"
+link="$cfg/dithershell/wallpaper"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
 die() { printf 'palettize: %s\n' "$*" >&2; exit 1; }
@@ -101,7 +103,7 @@ n=$(printf '%s\n' "$colors" | wc -l)
 
 # --- output --------------------------------------------------------------
 if [ -z "$output" ]; then
-    src=$(realpath "$input")            # follow links like ~/.config/oxwc/wallpaper
+    src=$(realpath "$input")            # follow links like ~/.config/dithershell/wallpaper
     name=$(basename "$src")
     case "$name" in ?*.*) name="${name%.*}" ;; esac
     output="$(dirname "$src")/$name-$theme.png"
@@ -152,8 +154,9 @@ printf '%s  (%s, %s, %s: %s)\n' "$output" "$theme" "$map" "$mode" "$(printf '%s'
 
 if [ "$set_wall" -eq 1 ]; then
     out_abs=$(realpath "$output")
+    mkdir -p "$(dirname "$link")"
     ln -sfn "$out_abs" "$link"
-    if [ "${XDG_CURRENT_DESKTOP:-}" = oxwc ] || pgrep -x oxwc >/dev/null; then
+    if pgrep -x swaybg >/dev/null; then
         pkill -x swaybg || true
         setsid -f swaybg -m fill -i "$link" >/dev/null 2>&1
     fi

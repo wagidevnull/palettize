@@ -8,7 +8,7 @@ script on top of ImageMagick 7.
 palettize photo.jpg -c "#1b2230,#d8ceb3"            # 2 colours: brightness → palette, Floyd-Steinberg
 palettize photo.jpg -c "#1b2230,#d8ceb3" -m ordered -s 3   # chunky 8x8 Bayer pattern
 palettize photo.jpg -c "#000,#5a4a3a,#c9b28f,#fff" -m flat # 4-colour posterise
-palettize photo.jpg -t sand --set                   # oxwc theme "sand", and make it the wallpaper
+palettize photo.jpg -t sand --set                   # theme "sand", and make it the wallpaper
 ```
 
 Output goes next to the input as `NAME-<theme>.png` (or `-o FILE`).
@@ -28,12 +28,13 @@ Output goes next to the input as `NAME-<theme>.png` (or `-o FILE`).
 `-s N` dithers at 1/N size and scales back up with hard edges, so the pattern
 stays visible on big screens.
 
-## oxwc integration (optional)
+## dithershell integration (optional)
 
-Without `-c`, the palette comes from `~/.config/oxwc/config.lua`: the active
-`local theme = "..."`, or `-t NAME`. Themes can be `two_tone("#a", "#b")` or a
-`{ ... }` table of hex colours. `--set` points `~/.config/oxwc/wallpaper` at the
-result and restarts swaybg if oxwc is running.
+Without `-c`, the palette comes from [dithershell](https://github.com/wagidevnull/dithershell)'s
+`~/.config/dithershell/theme.lua`: the active `local theme = "..."`, or `-t NAME`.
+Themes can be `two_tone("#a", "#b")` or a `{ ... }` table of hex colours. `--set`
+points `~/.config/dithershell/wallpaper` at the result and restarts swaybg if it
+is running.
 
 ## Install
 
