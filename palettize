@@ -5,7 +5,7 @@
 #
 # Options:
 #   -o, --output FILE   where to write (default: IMAGE-<theme>.png next to it)
-#   -t, --theme NAME    use this theme from config.lua instead of the active one
+#   -t, --theme NAME    use this theme from theme.lua instead of the active one
 #   -c, --colors LIST   use these colours instead, e.g. "#1b2230,#d8ceb3"
 #   -m, --mode MODE     dither (default)  Floyd-Steinberg error diffusion
 #                       ordered           8x8 Bayer pattern, retro look
@@ -22,7 +22,9 @@
 
 set -eu
 
-config="${XDG_CONFIG_HOME:-$HOME/.config}/oxwc/config.lua"
+config="${XDG_CONFIG_HOME:-$HOME/.config}/oxwc/theme.lua"
+# themes used to live in config.lua; older setups still have them there
+[ -f "$config" ] || config="${XDG_CONFIG_HOME:-$HOME/.config}/oxwc/config.lua"
 link="${XDG_CONFIG_HOME:-$HOME/.config}/oxwc/wallpaper"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
