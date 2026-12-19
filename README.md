@@ -42,3 +42,7 @@ is running.
 git clone https://github.com/wagidevnull/palettize ~/palettize
 ~/palettize/install.sh      # symlinks into ~/.local/bin
 ```
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
